@@ -74,14 +74,18 @@ def _remove_file(relative_path: Optional[str]) -> None:
         file_path.unlink()
 
 
-def _store_file(display_name: str, session_id: int, upload: UploadFile, extension_hint: Optional[str]) -> str:
+def _store_file(
+    display_name: str, session_id: int, upload: UploadFile, extension_hint: Optional[str]
+) -> tuple[str, int]:
     slug = _slugify(display_name)
     ext = extension_hint or Path(upload.filename).suffix.lstrip(".") or "dat"
     filename = f"material_{slug}_session_{session_id}.{ext}"
     destination = MATERIALS_DIR / filename
+    upload.file.seek(0)
     with destination.open("wb") as buffer:
         shutil.copyfileobj(upload.file, buffer)
-    return str(destination.relative_to(BASE_DIR))
+    size = destination.stat().st_size
+    return str(destination.relative_to(BASE_DIR)), size
 
 
 def create_material(
@@ -92,17 +96,16 @@ def create_material(
     session = db.get(SessionModel, payload.session_id)
     if session is None:
         raise ValueError("La sesion indicada no existe")
-    file_path = payload.file_path
-    extension = payload.extension
-    if upload is not None:
-        file_path = _store_file(payload.display_name, session.id, upload, extension)
-        extension = extension or Path(file_path).suffix.replace(".", "")
-    if file_path is None:
-        raise ValueError("Se requiere archivo o ruta hacia el material")
+    if upload is None:
+        raise ValueError("Se requiere archivo adjunto")
+    extension = Path(upload.filename).suffix.lstrip(".") or "dat"
+    file_path, file_size = _store_file(payload.display_name, session.id, upload, extension)
     material = MaterialModel(
         session_id=session.id,
         display_name=payload.display_name,
         extension=extension,
+        content_type=upload.content_type,
+        file_size=file_size,
         file_path=file_path,
     )
     db.add(material)
@@ -113,14 +116,12 @@ def create_material(
 
 def get_materials(
     db: Session,
+    session_id: int,
     material_id: Optional[int] = None,
-    session_id: Optional[int] = None,
 ) -> List[MaterialModel]:
-    query = db.query(MaterialModel)
+    query = db.query(MaterialModel).filter(MaterialModel.session_id == session_id)
     if material_id is not None:
         query = query.filter(MaterialModel.id == material_id)
-    if session_id is not None:
-        query = query.filter(MaterialModel.session_id == session_id)
     return query.order_by(MaterialModel.created_at.desc()).all()
 
 
@@ -141,27 +142,29 @@ def update_material(
         material.session_id = session.id
     if upload is not None:
         _remove_file(material.file_path)
-        file_path = _store_file(
+        extension = Path(upload.filename).suffix.lstrip(".") or material.extension or "dat"
+        file_path, file_size = _store_file(
             data.get("display_name") or material.display_name,
             material.session_id,
             upload,
-            data.get("extension") or material.extension,
+            extension,
         )
         material.file_path = file_path
-        material.extension = data.get("extension") or material.extension
-    if "file_path" in data and data["file_path"] is not None:
-        material.file_path = data["file_path"]
-    for field in ("display_name", "extension"):
-        if field in data and data[field] is not None:
-            setattr(material, field, data[field])
+        material.extension = extension
+        material.content_type = upload.content_type
+        material.file_size = file_size
+    if "display_name" in data and data["display_name"] is not None:
+        material.display_name = data["display_name"]
     db.add(material)
     db.commit()
     db.refresh(material)
     return material
 
 
-def delete_material(db: Session, material_id: int) -> bool:
-    material = db.get(MaterialModel, material_id)
+def delete_material(db: Session, session_id: int, material_id: int) -> bool:
+    material = db.query(MaterialModel).filter(
+        MaterialModel.id == material_id, MaterialModel.session_id == session_id
+    ).first()
     if material is None:
         return False
     _remove_file(material.file_path)

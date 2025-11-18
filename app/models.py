@@ -35,6 +35,8 @@ class MaterialModel(Base):
     session_id = Column(Integer, ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False)
     display_name = Column(String(200), nullable=False)
     extension = Column(String(20), nullable=True)
+    content_type = Column(String(120), nullable=True)
+    file_size = Column(Integer, nullable=True)
     file_path = Column(String(300), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 

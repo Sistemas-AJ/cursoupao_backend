@@ -1,6 +1,9 @@
 from typing import List, Optional
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from .auth import create_access_token, require_user
@@ -17,6 +20,7 @@ from .logicas import (
     update_material,
     update_session,
 )
+from .models import MaterialModel, SessionModel
 from .schemas import (
     MaterialCreate,
     MaterialOut,
@@ -24,6 +28,7 @@ from .schemas import (
     SessionCreate,
     SessionOut,
     SessionUpdate,
+    SessionMaterialsResponse,
     TokenResponse,
     UserCreate,
     UserLogin,
@@ -32,6 +37,7 @@ from .schemas import (
 
 router = APIRouter(prefix="/api", tags=["curso"])
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 @router.get("/sesiones", response_model=List[SessionOut])
@@ -78,30 +84,34 @@ def delete_session_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesion no encontrada")
 
 
-@router.get("/material", response_model=List[MaterialOut])
+@router.get("/material", response_model=SessionMaterialsResponse)
 def list_materials(
-    session_id: Optional[int] = None,
+    session_id: int,
     material_id: Optional[int] = None,
     db: Session = Depends(get_db),
-) -> List[MaterialOut]:
-    return get_materials(db, material_id=material_id, session_id=session_id)
+) -> SessionMaterialsResponse:
+    session = db.get(SessionModel, session_id)
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesion no encontrada")
+    materials = get_materials(
+        db,
+        session_id=session_id,
+        material_id=material_id,
+    )
+    return {"session": session, "materiales": materials}
 
 
 @router.post("/material", response_model=MaterialOut, status_code=status.HTTP_201_CREATED)
 async def create_material_endpoint(
     session_id: int = Form(...),
     display_name: str = Form(...),
-    extension: Optional[str] = Form(None),
-    file_path: Optional[str] = Form(None),
-    file: Optional[UploadFile] = File(None),
+    file: UploadFile = File(...),
     _: None = Depends(require_user),
     db: Session = Depends(get_db),
 ) -> MaterialOut:
     payload = MaterialCreate(
         session_id=session_id,
         display_name=display_name,
-        extension=extension,
-        file_path=file_path,
     )
     try:
         material = create_material(db, payload, upload=file)
@@ -115,17 +125,13 @@ async def update_material_endpoint(
     material_id: int = Form(...),
     session_id: Optional[int] = Form(None),
     display_name: Optional[str] = Form(None),
-    extension: Optional[str] = Form(None),
-    file_path: Optional[str] = Form(None),
-    file: Optional[UploadFile] = File(None),
+    file: UploadFile = File(...),
     _: None = Depends(require_user),
     db: Session = Depends(get_db),
 ) -> MaterialOut:
     payload = MaterialUpdate(
         session_id=session_id,
         display_name=display_name,
-        extension=extension,
-        file_path=file_path,
     )
     try:
         material = update_material(db, material_id, payload, upload=file)
@@ -138,13 +144,36 @@ async def update_material_endpoint(
 
 @router.delete("/material", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_material_endpoint(
+    session_id: int,
     material_id: int,
     _: None = Depends(require_user),
     db: Session = Depends(get_db),
 ) -> None:
-    deleted = delete_material(db, material_id)
+    deleted = delete_material(db, session_id, material_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Material no encontrado")
+
+
+@router.get("/material/{material_id}/archivo")
+async def get_material_file(
+    material_id: int,
+    db: Session = Depends(get_db),
+):
+    material = db.get(MaterialModel, material_id)
+    if material is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Material no encontrado")
+    file_path = (BASE_DIR / material.file_path).resolve()
+    if not file_path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archivo no disponible")
+    filename = material.display_name
+    if material.extension:
+        filename = f"{filename}.{material.extension}"
+    response = FileResponse(
+        path=file_path,
+        media_type=material.content_type or "application/octet-stream",
+    )
+    response.headers["Content-Disposition"] = f'inline; filename="{filename}"'
+    return response
 
 
 @auth_router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)

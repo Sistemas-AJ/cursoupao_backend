@@ -33,8 +33,6 @@ class SessionUpdate(BaseModel):
 class MaterialBase(BaseModel):
     session_id: int
     display_name: str
-    extension: Optional[str] = None
-    file_path: Optional[str] = None
 
 
 class MaterialCreate(MaterialBase):
@@ -44,13 +42,14 @@ class MaterialCreate(MaterialBase):
 class MaterialUpdate(BaseModel):
     session_id: Optional[int] = None
     display_name: Optional[str] = None
-    extension: Optional[str] = None
-    file_path: Optional[str] = None
 
 
 class MaterialOut(MaterialBase):
     id: int
     created_at: datetime
+    extension: Optional[str] = None
+    content_type: Optional[str] = None
+    file_size: Optional[int] = None
 
     class Config:
         from_attributes = True
@@ -60,10 +59,14 @@ class SessionOut(SessionBase):
     id: int
     created_at: datetime
     updated_at: datetime
-    materials: List[MaterialOut] = Field(default_factory=list)
 
     class Config:
         from_attributes = True
+
+
+class SessionMaterialsResponse(BaseModel):
+    session: SessionOut
+    materiales: List[MaterialOut]
 
 
 class UserBase(BaseModel):
