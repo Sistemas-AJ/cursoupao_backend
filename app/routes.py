@@ -12,13 +12,17 @@ from .logicas import (
     authenticate_user,
     create_material,
     create_session,
+    create_task,
     create_user,
     delete_material,
     delete_session,
+    delete_task,
     get_materials,
     get_sessions,
+    get_tasks,
     update_material,
     update_session,
+    update_task,
 )
 from .models import MaterialModel, SessionModel
 from .schemas import (
@@ -29,6 +33,9 @@ from .schemas import (
     SessionOut,
     SessionUpdate,
     SessionMaterialsResponse,
+    TaskCreate,
+    TaskOut,
+    TaskUpdate,
     TokenResponse,
     UserCreate,
     UserLogin,
@@ -191,3 +198,49 @@ def login(payload: UserLogin, db: Session = Depends(get_db)) -> TokenResponse:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales invalidas")
     token = create_access_token(user.username)
     return TokenResponse(access_token=token)
+
+
+@router.get("/tareas", response_model=List[TaskOut])
+def list_tasks(
+    db: Session = Depends(get_db),
+) -> List[TaskOut]:
+    return get_tasks(db)
+
+
+@router.post("/tareas", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
+def create_task_endpoint(
+    payload: TaskCreate,
+    _: None = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> TaskOut:
+    try:
+        return create_task(db, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.put("/tareas", response_model=TaskOut)
+def update_task_endpoint(
+    task_id: int,
+    payload: TaskUpdate,
+    _: None = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> TaskOut:
+    try:
+        task = update_task(db, task_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tarea no encontrada")
+    return task
+
+
+@router.delete("/tareas", status_code=status.HTTP_204_NO_CONTENT)
+def delete_task_endpoint(
+    task_id: int,
+    _: None = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> None:
+    deleted = delete_task(db, task_id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tarea no encontrada")

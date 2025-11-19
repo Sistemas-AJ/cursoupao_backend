@@ -9,12 +9,14 @@ from fastapi import UploadFile
 from sqlalchemy.orm import Session
 
 from .auth import hash_password, verify_password
-from .models import MaterialModel, SessionModel, UserModel
+from .models import MaterialModel, SessionModel, TaskModel, UserModel
 from .schemas import (
     MaterialCreate,
     MaterialUpdate,
     SessionCreate,
     SessionUpdate,
+    TaskCreate,
+    TaskUpdate,
     UserCreate,
 )
 
@@ -169,6 +171,60 @@ def delete_material(db: Session, session_id: int, material_id: int) -> bool:
         return False
     _remove_file(material.file_path)
     db.delete(material)
+    db.commit()
+    return True
+
+
+def create_task(db: Session, payload: TaskCreate) -> TaskModel:
+    session = db.get(SessionModel, payload.session_id)
+    if session is None:
+        raise ValueError("La sesion indicada no existe")
+    task = TaskModel(**payload.model_dump())
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+def get_tasks(
+    db: Session,
+    session_id: Optional[int] = None,
+    task_id: Optional[int] = None,
+) -> List[TaskModel]:
+    query = db.query(TaskModel)
+    if session_id is not None:
+        query = query.filter(TaskModel.session_id == session_id)
+    if task_id is not None:
+        query = query.filter(TaskModel.id == task_id)
+    return query.order_by(TaskModel.fecha_limite.asc(), TaskModel.hora_limite.asc()).all()
+
+
+def update_task(db: Session, task_id: int, payload: TaskUpdate) -> Optional[TaskModel]:
+    task = db.get(TaskModel, task_id)
+    if task is None:
+        return None
+    data = payload.model_dump(exclude_unset=True)
+    if "session_id" in data and data["session_id"] is not None:
+        session = db.get(SessionModel, data["session_id"])
+        if session is None:
+            raise ValueError("La sesion indicada no existe")
+        task.session_id = session.id
+    for field, value in data.items():
+        if field == "session_id":
+            continue
+        setattr(task, field, value)
+    task.updated_at = datetime.utcnow()
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+def delete_task(db: Session, task_id: int) -> bool:
+    task = db.get(TaskModel, task_id)
+    if task is None:
+        return False
+    db.delete(task)
     db.commit()
     return True
 

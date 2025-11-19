@@ -69,6 +69,35 @@ class SessionMaterialsResponse(BaseModel):
     materiales: List[MaterialOut]
 
 
+class TaskBase(BaseModel):
+    session_id: int
+    titulo: str = Field(..., min_length=3, max_length=200)
+    detalle: Optional[str] = Field(None, max_length=500)
+    fecha_limite: date
+    hora_limite: Optional[time] = None
+
+
+class TaskCreate(TaskBase):
+    pass
+
+
+class TaskUpdate(BaseModel):
+    session_id: Optional[int] = None
+    titulo: Optional[str] = Field(None, min_length=3, max_length=200)
+    detalle: Optional[str] = Field(None, max_length=500)
+    fecha_limite: Optional[date] = None
+    hora_limite: Optional[time] = None
+
+
+class TaskOut(TaskBase):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
 class UserBase(BaseModel):
     username: str = Field(..., min_length=3, max_length=120)
     full_name: Optional[str] = Field(None, max_length=120)

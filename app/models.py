@@ -26,6 +26,11 @@ class SessionModel(Base):
         back_populates="session",
         cascade="all, delete-orphan",
     )
+    tasks = relationship(
+        "TaskModel",
+        back_populates="session",
+        cascade="all, delete-orphan",
+    )
 
 
 class MaterialModel(Base):
@@ -41,6 +46,21 @@ class MaterialModel(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     session = relationship("SessionModel", back_populates="materials")
+
+
+class TaskModel(Base):
+    __tablename__ = "tasks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False)
+    titulo = Column(String(200), nullable=False)
+    detalle = Column(String(500), nullable=True)
+    fecha_limite = Column(Date, nullable=False)
+    hora_limite = Column(Time, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    session = relationship("SessionModel", back_populates="tasks")
 
 
 class UserModel(Base):
